@@ -1,0 +1,180 @@
+name: Build MBTiles
+
+on:
+  schedule:
+    # 06:00 UTC on the 1st of each month
+    - cron: "0 6 1 * *"
+  workflow_dispatch:
+    inputs:
+      region:
+        description: "Optional single region id (empty = all)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-mbtiles
+  cancel-in-progress: false
+
+env:
+  PLANETILER_IMAGE: openmaptiles/planetiler-openmaptiles:latest
+  PLANETILER_XMX: 10g
+  PLANETILER_MAXZOOM: "14"
+
+jobs:
+  matrix:
+    name: Resolve matrix
+    runs-on: ubuntu-latest
+    outputs:
+      regions: ${{ steps.set.outputs.regions }}
+      month_tag: ${{ steps.set.outputs.month_tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build matrix JSON
+        id: set
+        env:
+          ONLY_REGION: ${{ inputs.region }}
+        run: |
+          set -euo pipefail
+          MONTH_TAG="$(date -u +%Y-%m)"
+          echo "month_tag=${MONTH_TAG}" >> "$GITHUB_OUTPUT"
+
+          if [[ -n "${ONLY_REGION}" ]]; then
+            jq -c --arg id "${ONLY_REGION}" '
+              [.regions[] | select(.id == $id) | {id, geofabrik_area, name, country}]
+              | if length == 0 then error("unknown region: \($id)") else . end
+            ' regions.json > /tmp/matrix.json
+          else
+            jq -c '[.regions[] | {id, geofabrik_area, name, country}]' regions.json > /tmp/matrix.json
+          fi
+
+          echo "regions=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
+          echo "Matrix regions:"
+          jq -r '.[].id' /tmp/matrix.json
+
+  build:
+    name: Build ${{ matrix.region.id }}
+    needs: matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        region: ${{ fromJson(needs.matrix.outputs.regions) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          docker system prune -af || true
+          df -h
+
+      - name: Build region
+        env:
+          OUT_DIR: ${{ github.workspace }}/dist
+          WORK_DIR: ${{ github.workspace }}/.planetiler-work
+        run: |
+          set -euo pipefail
+          chmod +x scripts/build-region.sh
+          ./scripts/build-region.sh "${{ matrix.region.id }}"
+
+      - name: Ensure releases exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTH_TAG: ${{ needs.matrix.outputs.month_tag }}
+        run: |
+          set -euo pipefail
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --title "Latest MBTiles" --notes "Rolling monthly OpenMapTiles packs."
+          fi
+          if ! gh release view "${MONTH_TAG}" >/dev/null 2>&1; then
+            gh release create "${MONTH_TAG}" --title "MBTiles ${MONTH_TAG}" --notes "Monthly snapshot ${MONTH_TAG}."
+          fi
+
+      - name: Upload to releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTH_TAG: ${{ needs.matrix.outputs.month_tag }}
+          REGION_ID: ${{ matrix.region.id }}
+        run: |
+          set -euo pipefail
+          MBTILES="dist/${REGION_ID}.mbtiles"
+          SHA="dist/${REGION_ID}.mbtiles.sha256"
+          SIZE="dist/${REGION_ID}.mbtiles.size"
+          test -f "${MBTILES}"
+          test -f "${SHA}"
+          gh release upload latest "${MBTILES}" "${SHA}" --clobber
+          gh release upload "${MONTH_TAG}" "${MBTILES}" "${SHA}" --clobber
+          # Keep tiny sidecars for the manifest job (not the multi-GB mbtiles).
+          mkdir -p sidecars
+          cp "${SHA}" "${SIZE}" sidecars/
+
+      - name: Upload sidecars artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sidecar-${{ matrix.region.id }}
+          path: sidecars/
+          retention-days: 7
+
+  manifest:
+    name: Write manifest
+    needs: [matrix, build]
+    if: always() && needs.matrix.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download sidecars
+        uses: actions/download-artifact@v4
+        with:
+          pattern: sidecar-*
+          path: sidecars-all
+          merge-multiple: true
+
+      - name: Assemble dist metadata
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # Artifacts may land flat or nested depending on runner; gather both.
+          find sidecars-all -type f \( -name '*.sha256' -o -name '*.size' \) -print0 \
+            | xargs -0 -I{} cp -f {} dist/ || true
+          ls -la dist || true
+
+      - name: Write manifest.json
+        env:
+          OUT_DIR: ${{ github.workspace }}/dist
+          RELEASE_TAG: latest
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          chmod +x scripts/write-manifest.sh
+          ./scripts/write-manifest.sh
+          cat dist/manifest.json
+
+      - name: Ensure releases exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTH_TAG: ${{ needs.matrix.outputs.month_tag }}
+        run: |
+          set -euo pipefail
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --title "Latest MBTiles" --notes "Rolling monthly OpenMapTiles packs."
+          fi
+          if ! gh release view "${MONTH_TAG}" >/dev/null 2>&1; then
+            gh release create "${MONTH_TAG}" --title "MBTiles ${MONTH_TAG}" --notes "Monthly snapshot ${MONTH_TAG}."
+          fi
+
+      - name: Upload manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTH_TAG: ${{ needs.matrix.outputs.month_tag }}
+        run: |
+          set -euo pipefail
+          gh release upload latest dist/manifest.json --clobber
+          gh release upload "${MONTH_TAG}" dist/manifest.json --clobber

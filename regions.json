@@ -1,0 +1,166 @@
+{
+  "regions": [
+    {
+      "id": "baden-wuerttemberg",
+      "country": "de",
+      "name": "Baden-Württemberg",
+      "geofabrik_area": "baden-wuerttemberg"
+    },
+    {
+      "id": "bayern",
+      "country": "de",
+      "name": "Bayern",
+      "geofabrik_area": "bayern"
+    },
+    {
+      "id": "brandenburg",
+      "country": "de",
+      "name": "Brandenburg (incl. Berlin)",
+      "geofabrik_area": "brandenburg"
+    },
+    {
+      "id": "hamburg",
+      "country": "de",
+      "name": "Hamburg",
+      "geofabrik_area": "hamburg"
+    },
+    {
+      "id": "hessen",
+      "country": "de",
+      "name": "Hessen",
+      "geofabrik_area": "hessen"
+    },
+    {
+      "id": "mecklenburg-vorpommern",
+      "country": "de",
+      "name": "Mecklenburg-Vorpommern",
+      "geofabrik_area": "mecklenburg-vorpommern"
+    },
+    {
+      "id": "niedersachsen",
+      "country": "de",
+      "name": "Niedersachsen (incl. Bremen)",
+      "geofabrik_area": "niedersachsen"
+    },
+    {
+      "id": "nordrhein-westfalen",
+      "country": "de",
+      "name": "Nordrhein-Westfalen",
+      "geofabrik_area": "nordrhein-westfalen"
+    },
+    {
+      "id": "rheinland-pfalz",
+      "country": "de",
+      "name": "Rheinland-Pfalz",
+      "geofabrik_area": "rheinland-pfalz"
+    },
+    {
+      "id": "saarland",
+      "country": "de",
+      "name": "Saarland",
+      "geofabrik_area": "saarland"
+    },
+    {
+      "id": "sachsen",
+      "country": "de",
+      "name": "Sachsen",
+      "geofabrik_area": "sachsen"
+    },
+    {
+      "id": "sachsen-anhalt",
+      "country": "de",
+      "name": "Sachsen-Anhalt",
+      "geofabrik_area": "sachsen-anhalt"
+    },
+    {
+      "id": "schleswig-holstein",
+      "country": "de",
+      "name": "Schleswig-Holstein",
+      "geofabrik_area": "schleswig-holstein"
+    },
+    {
+      "id": "thueringen",
+      "country": "de",
+      "name": "Thüringen",
+      "geofabrik_area": "thueringen"
+    },
+    {
+      "id": "new-south-wales",
+      "country": "au",
+      "name": "New South Wales (incl. ACT and JBT)",
+      "geofabrik_area": "new-south-wales"
+    },
+    {
+      "id": "victoria",
+      "country": "au",
+      "name": "Victoria",
+      "geofabrik_area": "victoria"
+    },
+    {
+      "id": "queensland",
+      "country": "au",
+      "name": "Queensland",
+      "geofabrik_area": "queensland"
+    },
+    {
+      "id": "south-australia",
+      "country": "au",
+      "name": "South Australia",
+      "geofabrik_area": "south-australia"
+    },
+    {
+      "id": "western-australia",
+      "country": "au",
+      "name": "Western Australia",
+      "geofabrik_area": "western-australia"
+    },
+    {
+      "id": "tasmania",
+      "country": "au",
+      "name": "Tasmania",
+      "geofabrik_area": "tasmania"
+    },
+    {
+      "id": "northern-territory",
+      "country": "au",
+      "name": "Northern Territory",
+      "geofabrik_area": "northern-territory"
+    },
+    {
+      "id": "ashmore-cartier",
+      "country": "au",
+      "name": "Ashmore and Cartier Islands",
+      "geofabrik_area": "ashmore-cartier"
+    },
+    {
+      "id": "christmas-island",
+      "country": "au",
+      "name": "Christmas Island",
+      "geofabrik_area": "christmas-island"
+    },
+    {
+      "id": "cocos-islands",
+      "country": "au",
+      "name": "Cocos (Keeling) Islands",
+      "geofabrik_area": "cocos-islands"
+    },
+    {
+      "id": "coral-sea-islands",
+      "country": "au",
+      "name": "Coral Sea Islands",
+      "geofabrik_area": "coral-sea-islands"
+    },
+    {
+      "id": "heard-mcdonald",
+      "country": "au",
+      "name": "Heard Island and McDonald Islands",
+      "geofabrik_area": "heard-mcdonald"
+    },
+    {
+      "id": "norfolk-island",
+      "country": "au",
+      "name": "Norfolk Island",
+      "geofabrik_area": "norfolk-island"
+    }
+  ]
+}

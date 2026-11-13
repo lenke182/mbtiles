@@ -1,0 +1,5 @@
+dist/
+*.mbtiles
+.planetiler-work/
+.DS_Store
+*.log
