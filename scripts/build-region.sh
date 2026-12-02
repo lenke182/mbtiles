@@ -12,6 +12,7 @@
 #   REGIONS_JSON       Path to regions.json (default: repo root)
 #   OUT_DIR            Output directory (default: dist/)
 #   WORK_DIR           Scratch directory (default: .planetiler-work/)
+#   OSM_PBF_URL        Extract URL (default: resolved from the Geofabrik index)
 #
 # Writes:
 #   $OUT_DIR/<id>.mbtiles
@@ -28,6 +29,10 @@ WORK_DIR="${WORK_DIR:-${ROOT}/.planetiler-work}"
 IMAGE="${PLANETILER_IMAGE:-openmaptiles/planetiler-openmaptiles:latest}"
 XMX="${PLANETILER_XMX:-10g}"
 MAXZOOM="${PLANETILER_MAXZOOM:-14}"
+GEOFABRIK_INDEX="https://download.geofabrik.de/index-v1-nogeom.json"
+# Geofabrik refuses connections from busy CI IPs for a while; retry with long
+# waits (~15 min total) instead of Planetiler's ~25 s of built-in retries.
+CURL_RETRY=(--retry 15 --retry-delay 60 --retry-all-errors --connect-timeout 30)
 # GitHub Releases reject assets at or above 2 GiB.
 MAX_BYTES=$((2 * 1024 * 1024 * 1024))
 
@@ -63,6 +68,30 @@ lookup_name() {
   ' "${REGIONS_JSON}"
 }
 
+resolve_pbf_url() {
+  local area="$1"
+  curl -fsSL "${CURL_RETRY[@]}" "${GEOFABRIK_INDEX}" \
+    | jq -er --arg a "${area}" '.features[].properties | select(.id == $a) | .urls.pbf'
+}
+
+# Download the extract ourselves over a single connection so Planetiler never
+# talks to Geofabrik (no index lookup, no parallel range requests).
+download_pbf() {
+  local url="$1" dest="$2"
+  echo "    Downloading ${url}"
+  curl -fSL --no-progress-meter "${CURL_RETRY[@]}" -o "${dest}.part" "${url}"
+  curl -fsSL "${CURL_RETRY[@]}" -o "${dest}.md5" "${url}.md5"
+  local expected actual
+  expected="$(awk '{print $1}' "${dest}.md5")"
+  actual="$(md5sum "${dest}.part" | awk '{print $1}')"
+  if [[ "${expected}" != "${actual}" ]]; then
+    echo "MD5 mismatch for ${url}: expected ${expected}, got ${actual}" >&2
+    exit 1
+  fi
+  mv -f "${dest}.part" "${dest}"
+  rm -f "${dest}.md5"
+}
+
 main() {
   if [[ $# -ne 1 ]] || [[ "$1" == "-h" ]] || [[ "$1" == "--help" ]]; then
     usage
@@ -74,13 +103,15 @@ main() {
   need_cmd docker
   need_cmd jq
   need_cmd sha256sum
+  need_cmd curl
+  need_cmd md5sum
 
   if [[ ! -f "${REGIONS_JSON}" ]]; then
     echo "regions.json not found: ${REGIONS_JSON}" >&2
     exit 1
   fi
 
-  local area name work_pack out_path sha_path size_path size
+  local area name pbf_url work_pack pbf_path out_path sha_path size_path size
   area="$(lookup_area "${id}")" || {
     echo "Unknown region id: ${id}" >&2
     echo "Known ids:" >&2
@@ -89,6 +120,7 @@ main() {
   }
   name="$(lookup_name "${id}")"
   work_pack="${WORK_DIR}/${id}"
+  pbf_path="${work_pack}/${id}.osm.pbf"
   out_path="${OUT_DIR}/${id}.mbtiles"
   sha_path="${OUT_DIR}/${id}.mbtiles.sha256"
   size_path="${OUT_DIR}/${id}.mbtiles.size"
@@ -102,6 +134,17 @@ main() {
   echo "    Image: ${IMAGE}  Xmx=${XMX}  maxzoom=${MAXZOOM}"
   echo "    Output: ${out_path}"
 
+  pbf_url="${OSM_PBF_URL:-}"
+  if [[ -z "${pbf_url}" ]]; then
+    pbf_url="$(resolve_pbf_url "${area}")" || {
+      echo "Geofabrik area not found in index: ${area}" >&2
+      exit 1
+    }
+  fi
+  if [[ ! -f "${pbf_path}" ]]; then
+    download_pbf "${pbf_url}" "${pbf_path}"
+  fi
+
   docker run --rm \
     --user "$(id -u):$(id -g)" \
     -e "JAVA_TOOL_OPTIONS=-Xmx${XMX}" \
@@ -110,6 +153,7 @@ main() {
     --force \
     --download \
     --area="${area}" \
+    --osm_path="/data/${id}.osm.pbf" \
     --maxzoom="${MAXZOOM}" \
     --output="/data/output.mbtiles"
 

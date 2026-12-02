@@ -51,6 +51,16 @@ jobs:
             jq -c '[.regions[] | {id, geofabrik_area, name, country}]' regions.json > /tmp/matrix.json
           fi
 
+          # Resolve extract URLs once here so build jobs don't each hit the
+          # Geofabrik index (parallel requests from CI IPs get refused).
+          curl -fsSL --retry 15 --retry-delay 60 --retry-all-errors --connect-timeout 30 \
+            -o /tmp/geofabrik-index.json https://download.geofabrik.de/index-v1-nogeom.json
+          jq -c --slurpfile idx /tmp/geofabrik-index.json '
+            ($idx[0].features | map(.properties | {key: .id, value: .urls.pbf}) | from_entries) as $urls
+            | map(. + {pbf_url: ($urls[.geofabrik_area] // error("no Geofabrik extract for \(.geofabrik_area)"))})
+          ' /tmp/matrix.json > /tmp/matrix-urls.json
+          mv /tmp/matrix-urls.json /tmp/matrix.json
+
           echo "regions=$(cat /tmp/matrix.json)" >> "$GITHUB_OUTPUT"
           echo "Matrix regions:"
           jq -r '.[].id' /tmp/matrix.json
@@ -62,7 +72,7 @@ jobs:
     timeout-minutes: 360
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 2
       matrix:
         region: ${{ fromJson(needs.matrix.outputs.regions) }}
     steps:
@@ -79,6 +89,7 @@ jobs:
         env:
           OUT_DIR: ${{ github.workspace }}/dist
           WORK_DIR: ${{ github.workspace }}/.planetiler-work
+          OSM_PBF_URL: ${{ matrix.region.pbf_url }}
         run: |
           set -euo pipefail
           chmod +x scripts/build-region.sh
