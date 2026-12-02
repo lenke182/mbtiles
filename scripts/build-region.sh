@@ -30,9 +30,9 @@ IMAGE="${PLANETILER_IMAGE:-openmaptiles/planetiler-openmaptiles:latest}"
 XMX="${PLANETILER_XMX:-10g}"
 MAXZOOM="${PLANETILER_MAXZOOM:-14}"
 GEOFABRIK_INDEX="https://download.geofabrik.de/index-v1-nogeom.json"
-# Geofabrik refuses connections from busy CI IPs for a while; retry with long
-# waits (~15 min total) instead of Planetiler's ~25 s of built-in retries.
-CURL_RETRY=(--retry 15 --retry-delay 60 --retry-all-errors --connect-timeout 30)
+# Geofabrik blocks busy CI IPs for longer than any sensible in-job retry, so
+# fail fast; rerun-failed.yml re-runs the job on a fresh runner (new IP).
+CURL_RETRY=(--retry 3 --retry-delay 30 --retry-all-errors --connect-timeout 30)
 # GitHub Releases reject assets at or above 2 GiB.
 MAX_BYTES=$((2 * 1024 * 1024 * 1024))
 

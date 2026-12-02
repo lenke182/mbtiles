@@ -53,7 +53,7 @@ jobs:
 
           # Resolve extract URLs once here so build jobs don't each hit the
           # Geofabrik index (parallel requests from CI IPs get refused).
-          curl -fsSL --retry 15 --retry-delay 60 --retry-all-errors --connect-timeout 30 \
+          curl -fsSL --retry 3 --retry-delay 30 --retry-all-errors --connect-timeout 30 \
             -o /tmp/geofabrik-index.json https://download.geofabrik.de/index-v1-nogeom.json
           jq -c --slurpfile idx /tmp/geofabrik-index.json '
             ($idx[0].features | map(.properties | {key: .id, value: .urls.pbf}) | from_entries) as $urls
