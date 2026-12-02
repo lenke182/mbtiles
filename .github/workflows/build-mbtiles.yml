@@ -10,6 +10,11 @@ on:
         description: "Optional single region id (empty = all)"
         required: false
         default: ""
+      force:
+        description: "Rebuild regions already published for this month"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -37,6 +42,8 @@ jobs:
         id: set
         env:
           ONLY_REGION: ${{ inputs.region }}
+          FORCE: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           MONTH_TAG="$(date -u +%Y-%m)"
@@ -49,6 +56,31 @@ jobs:
             ' regions.json > /tmp/matrix.json
           else
             jq -c '[.regions[] | {id, geofabrik_area, name, country}]' regions.json > /tmp/matrix.json
+          fi
+
+          # Skip regions whose .mbtiles and .sha256 are already on this month's
+          # release (e.g. a manual re-run after some jobs failed).
+          if [[ "${FORCE}" != "true" ]] \
+            && gh release view "${MONTH_TAG}" --json assets > /tmp/release.json 2>/dev/null; then
+            jq -c --slurpfile rel /tmp/release.json '
+              ($rel[0].assets | map(.name)) as $names
+              | map(select(
+                  .id as $id
+                  | ($names | index("\($id).mbtiles")) == null
+                    or ($names | index("\($id).mbtiles.sha256")) == null
+                ))
+            ' /tmp/matrix.json > /tmp/matrix-todo.json
+            echo "Already published for ${MONTH_TAG}, skipping:"
+            jq -nr --slurpfile all /tmp/matrix.json --slurpfile todo /tmp/matrix-todo.json '
+              ($all[0] | map(.id)) - ($todo[0] | map(.id)) | .[]
+            '
+            mv /tmp/matrix-todo.json /tmp/matrix.json
+          fi
+
+          if [[ "$(jq length /tmp/matrix.json)" -eq 0 ]]; then
+            echo "regions=[]" >> "$GITHUB_OUTPUT"
+            echo "Nothing to build."
+            exit 0
           fi
 
           # Resolve extract URLs once here so build jobs don't each hit the
@@ -68,6 +100,7 @@ jobs:
   build:
     name: Build ${{ matrix.region.id }}
     needs: matrix
+    if: needs.matrix.outputs.regions != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
@@ -156,6 +189,29 @@ jobs:
           find sidecars-all -type f \( -name '*.sha256' -o -name '*.size' \) -print0 \
             | xargs -0 -I{} cp -f {} dist/ || true
           ls -la dist || true
+
+      - name: Fill in regions published earlier this month
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTH_TAG: ${{ needs.matrix.outputs.month_tag }}
+        run: |
+          set -euo pipefail
+          # Regions skipped by the matrix (or built in an earlier run) have no
+          # sidecar artifact here; take their checksum and size from the release.
+          if ! gh release view "${MONTH_TAG}" --json assets > /tmp/release.json 2>/dev/null; then
+            echo "No ${MONTH_TAG} release yet."
+            exit 0
+          fi
+          for id in $(jq -r '.regions[].id' regions.json); do
+            [[ -f "dist/${id}.mbtiles.sha256" ]] && continue
+            size="$(jq -r --arg n "${id}.mbtiles" '.assets[] | select(.name == $n) | .size' /tmp/release.json)"
+            has_sha="$(jq -r --arg n "${id}.mbtiles.sha256" '[.assets[] | select(.name == $n)] | length' /tmp/release.json)"
+            if [[ -n "${size}" ]] && [[ "${has_sha}" -gt 0 ]]; then
+              gh release download "${MONTH_TAG}" -p "${id}.mbtiles.sha256" -D dist --clobber
+              echo "${size}" > "dist/${id}.mbtiles.size"
+              echo "Filled ${id} from release ${MONTH_TAG}"
+            fi
+          done
 
       - name: Write manifest.json
         env:
